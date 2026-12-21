@@ -149,7 +149,7 @@
 <script>
 (function () {
   'use strict';
-  var VERSIONE = '1.1.0';
+  var VERSIONE = '1.1.1';
   var CFG = window.RICETTARIO_CONFIG || {};
   var app = document.getElementById('app');
   var noteEl = document.getElementById('note');
@@ -779,7 +779,7 @@
       nodes = r.view === 'ricetta' ? viewRicetta(r.id)
         : (r.view === 'modifica' ? viewModifica(r.id) : (r.view === 'nuova' ? viewNuova() : viewIndice()));
     }
-    app.replaceChildren.apply(app, [].concat(nodes).filter(Boolean));
+    app.replaceChildren.apply(app, [].concat(nodes).flat(Infinity).filter(Boolean));
   }
 
   window.addEventListener('hashchange', function () { render(); window.scrollTo(0, 0); });
