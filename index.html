@@ -1,0 +1,790 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2F6B4F">
+<title>Ricettario condiviso</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Inter:wght@400;500;600&display=swap">
+<style>
+  :root {
+    --bg: #F2F5F0; --surface: #FFFFFF; --ink: #1B2A22; --muted: #5B6B62; --line: #D5DED6;
+    --accent: #2F6B4F; --accent-ink: #FFFFFF; --accent-soft: #E4EEE7; --danger: #A63D2F;
+    --font-display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", sans-serif;
+    --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121A15; --surface: #1A241E; --ink: #E6EEE8; --muted: #96A69B; --line: #2B382F;
+      --accent: #6FBF96; --accent-ink: #0F1A13; --accent-soft: #22332A; --danger: #E58A7B;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body);
+    font-size: 16px; line-height: 1.5;
+    padding-top: calc(20px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .wrap { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+  h1, h2 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.15; }
+  h1 { font-size: 2rem; font-weight: 700; }
+  .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .brand { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .brand p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+  .who { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 0.8rem; color: var(--muted); flex: none; max-width: 45%; }
+  .who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .linkbtn { background: none; border: 0; padding: 4px 0; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; }
+
+  .note { margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); font-size: 0.9rem; }
+  .note.err { color: var(--danger); }
+  .note:empty { display: none; }
+
+  .index-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .index-head h2 { font-size: 1.35rem; font-weight: 700; }
+  .index-head small { display: block; color: var(--muted); font-family: var(--font-body); font-weight: 400; font-size: 0.85rem; margin-top: 2px; }
+  .plus {
+    flex: none; width: 48px; height: 48px; border-radius: 50%; border: 0; cursor: pointer; position: relative;
+    background: var(--accent); color: var(--accent-ink); text-decoration: none; display: inline-block;
+  }
+  .plus::before, .plus::after { content: ""; position: absolute; left: 50%; top: 50%; background: currentColor; border-radius: 2px; transform: translate(-50%, -50%); }
+  .plus::before { width: 20px; height: 3px; }
+  .plus::after { width: 3px; height: 20px; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  .letter { display: flex; flex-direction: column; gap: 6px; }
+  .letter > h3 { margin: 0; font-family: var(--font-display); font-size: 0.95rem; font-weight: 700; color: var(--accent); letter-spacing: 0.08em; padding-left: 2px; }
+  .letter ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .letter a {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px;
+    padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    color: var(--ink); text-decoration: none; font-weight: 500; overflow-wrap: anywhere;
+  }
+  .letter a::after { content: "\203A"; color: var(--muted); font-size: 1.3rem; line-height: 1; flex: none; }
+  .letter a:hover { border-color: var(--accent); }
+
+  .empty { background: var(--surface); border: 1px dashed var(--line); border-radius: 14px; padding: 22px 18px; color: var(--muted); }
+  .empty strong { color: var(--ink); display: block; margin-bottom: 4px; font-family: var(--font-display); font-size: 1.1rem; }
+  .back { align-self: flex-start; color: var(--accent); text-decoration: none; font-weight: 600; padding: 6px 0; }
+  .back:hover { text-decoration: underline; }
+
+  .box { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .box > .label, .box > label { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); }
+  .box.title-box { background: var(--accent); border-color: var(--accent); }
+  .box.title-box > .label { color: var(--accent-ink); opacity: 0.8; }
+  .box.title-box h1 { color: var(--accent-ink); overflow-wrap: anywhere; }
+  .box.title-box .meta { margin: 0; color: var(--accent-ink); opacity: 0.8; font-size: 0.85rem; }
+
+  .ingredients { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .ingredients li { display: flex; gap: 10px; align-items: baseline; overflow-wrap: anywhere; }
+  .ingredients li::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); transform: translateY(-1px); }
+  .steps { display: flex; flex-direction: column; gap: 10px; }
+  .steps p { margin: 0; overflow-wrap: anywhere; max-width: 65ch; }
+
+  input[type="text"], input[type="email"], textarea {
+    width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 10px; padding: 12px; min-width: 0;
+  }
+  textarea { resize: vertical; line-height: 1.5; }
+  input:focus, textarea:focus { outline: 3px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
+  .hint { margin: 0; color: var(--muted); font-size: 0.85rem; }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .btn {
+    font: inherit; font-weight: 600; min-height: 48px; padding: 0 22px; border-radius: 12px; cursor: pointer;
+    border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink);
+    display: inline-flex; align-items: center; text-decoration: none;
+  }
+  .btn.ghost { background: transparent; color: var(--accent); }
+  .btn.small { min-height: 40px; padding: 0 14px; font-size: 0.9rem; }
+  .btn.danger { background: var(--danger); border-color: var(--danger); color: var(--surface); }
+  .btn.ghost.danger { background: transparent; color: var(--danger); }
+  .box.confirm { border-color: var(--danger); }
+  .box.confirm p { margin: 0; overflow-wrap: anywhere; }
+  .btn[disabled] { opacity: 0.6; cursor: default; }
+
+  .invites { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .invites li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .invites li span { overflow-wrap: anywhere; min-width: 0; }
+  .row { display: flex; gap: 10px; align-items: stretch; }
+  .row input { flex: 1; }
+
+  .center { max-width: 420px; margin: 8vh auto 0; text-align: center; align-items: center; }
+  .center p { color: var(--muted); margin: 0; }
+  .foot { text-align: center; color: var(--muted); font-size: 0.75rem; }
+
+  .toast {
+    position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100% - 32px); background: var(--ink); color: var(--bg); padding: 10px 16px;
+    border-radius: 10px; font-size: 0.9rem; z-index: 20;
+  }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <h1>Ricettario</h1>
+      <p>Ricette condivise: si aggiungono, si correggono e si eliminano, sempre dopo conferma.</p>
+    </div>
+    <div class="who" id="who" hidden></div>
+  </header>
+  <p class="note" id="note" role="status"></p>
+  <main id="app" style="display:flex;flex-direction:column;gap:20px"></main>
+  <p class="foot" id="foot"></p>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="config.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  var VERSIONE = '1.1.0';
+  var CFG = window.RICETTARIO_CONFIG || {};
+  var app = document.getElementById('app');
+  var noteEl = document.getElementById('note');
+  var toastEl = document.getElementById('toast');
+  var whoEl = document.getElementById('who');
+  document.getElementById('foot').textContent = 'Ricettario condiviso \u00b7 versione ' + VERSIONE;
+
+  var auth = null, db = null, me = null, email = '';
+  var isOwner = false, allowed = null;      // allowed: null = non so ancora, true/false
+  var recipes = [], invitati = [];
+  var loaded = false, busy = false;
+  var unsubR = null, unsubI = null, toastTimer = null;
+
+  /* ---------- utilit\u00e0 ---------- */
+
+  function h(tag, attrs) {
+    var e = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (v == null || v === false) return;
+      if (k === 'class') e.className = v;
+      else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v === true ? '' : v);
+    });
+    for (var i = 2; i < arguments.length; i++) {
+      [].concat(arguments[i]).forEach(function (c) {
+        if (c == null || c === false) return;
+        e.append(c.nodeType ? c : document.createTextNode(String(c)));
+      });
+    }
+    return e;
+  }
+  function setNote(text, isErr) { noteEl.textContent = text || ''; noteEl.className = 'note' + (isErr ? ' err' : ''); }
+  function toast(text) {
+    toastEl.textContent = text; toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.hidden = true; }, 4500);
+  }
+  function str(v, max) { return typeof v === 'string' ? v.slice(0, max) : ''; }
+  function txt(v, max) {
+    if (Array.isArray(v)) v = v.map(String).join('\n');
+    return typeof v === 'string' ? v.slice(0, max).trim() : '';
+  }
+  function norm(m) { return String(m || '').trim().toLowerCase(); }
+  function route() {
+    var hash = (location.hash || '').replace(/^#/, '');
+    if (hash === 'nuova') return { view: 'nuova' };
+    if (hash.indexOf('r-') === 0) return { view: 'ricetta', id: hash.slice(2) };
+    if (hash.indexOf('m-') === 0) return { view: 'modifica', id: hash.slice(2) };
+    return { view: 'indice' };
+  }
+  function letterOf(t) {
+    var c = t.trim().charAt(0).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+    return /[A-Z]/.test(c) ? c : '#';
+  }
+  function configOk() {
+    var f = CFG.firebase;
+    return !!(f && f.apiKey && f.projectId && String(f.apiKey).indexOf('INCOLLA') < 0 &&
+      CFG.proprietario && String(CFG.proprietario).indexOf('INCOLLA') < 0);
+  }
+
+  /* ---------- accesso e dati ---------- */
+
+  function start() {
+    if (!configOk()) { render(); return; }
+    if (!window.firebase) { setNote('Non riesco a caricare Firebase. Controlla la connessione e ricarica la pagina.', true); render(); return; }
+    firebase.initializeApp(CFG.firebase);
+    auth = firebase.auth();
+    db = firebase.firestore();
+    try { db.enablePersistence({ synchronizeTabs: true }).catch(function () {}); } catch (e) {}
+    auth.onAuthStateChanged(onUser);
+    render();
+  }
+
+  function stopData() {
+    if (unsubR) { unsubR(); unsubR = null; }
+    if (unsubI) { unsubI(); unsubI = null; }
+    recipes = []; invitati = []; loaded = false;
+  }
+
+  function onUser(u) {
+    stopData();
+    me = u; allowed = null; isOwner = false; email = '';
+    setNote('');
+    if (!u) { render(); return; }
+    email = norm(u.email);
+    isOwner = email === norm(CFG.proprietario);
+    if (isOwner) { allowed = true; subscribe(); render(); return; }
+    render();
+    db.collection('invitati').doc(email).get().then(function () {
+      allowed = true; subscribe(); render();
+    }).catch(function (e) {
+      if (e && e.code === 'permission-denied') allowed = false;
+      else setNote('Non riesco a raggiungere il ricettario. Riprova tra poco.', true);
+      render();
+    });
+  }
+
+  function subscribe() {
+    var timer = setTimeout(function () {
+      if (!loaded) setNote('Non riesco ancora a leggere le ricette. Controlla la connessione.', true);
+    }, 10000);
+    unsubR = db.collection('ricette').onSnapshot(function (snap) {
+      loaded = true; clearTimeout(timer);
+      if (!snap.metadata.fromCache) setNote('');
+      recipes = snap.docs.map(function (d) {
+        var x = d.data() || {};
+        var ts = x.creata && x.creata.toMillis ? x.creata.toMillis() : Date.now();
+        var tm = x.modificata && x.modificata.toMillis ? x.modificata.toMillis() : 0;
+        return { id: d.id, titolo: str(x.titolo, 120).trim(), materie: str(x.materie, 6000),
+                 procedimento: str(x.procedimento, 12000), autore: str(x.autore, 200), ts: ts,
+                 modificataDa: str(x.modificataDa, 200), tm: tm };
+      }).filter(function (r) { return r.titolo; });
+      recipes.sort(function (a, b) { return a.titolo.localeCompare(b.titolo, 'it', { sensitivity: 'base' }); });
+      var vw = route().view;
+      if (vw !== 'nuova' && vw !== 'modifica') render();
+    }, function (e) {
+      loaded = true; clearTimeout(timer);
+      setNote(e && e.code === 'permission-denied'
+        ? 'Il tuo account non ha pi\u00f9 accesso al ricettario.'
+        : 'Non riesco a leggere le ricette. Riprova tra poco.', true);
+      render();
+    });
+    if (isOwner) {
+      unsubI = db.collection('invitati').onSnapshot(function (snap) {
+        invitati = snap.docs.map(function (d) { return d.id; }).sort();
+        if (route().view === 'indice') render();
+      }, function () {});
+    }
+  }
+
+  function login() {
+    var provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    auth.signInWithPopup(provider).catch(function (e) {
+      var c = e && e.code;
+      if (c === 'auth/popup-closed-by-user' || c === 'auth/cancelled-popup-request') return;
+      if (c === 'auth/unauthorized-domain') setNote('Questo indirizzo non \u00e8 autorizzato in Firebase. Aggiungilo in Authentication > Impostazioni > Domini autorizzati.', true);
+      else if (c === 'auth/popup-blocked') setNote('Il browser ha bloccato la finestra di accesso. Consenti i popup per questo sito e riprova.', true);
+      else setNote('Accesso non riuscito. Riprova.', true);
+    });
+  }
+  function logout() { auth.signOut(); location.hash = ''; }
+
+  function writeErr(e) {
+    var c = e && e.code;
+    if (e && e.msg) return e.msg;
+    if (c === 'permission-denied') return 'Non hai il permesso di fare questa operazione.';
+    if (c === 'unavailable') return 'Sei offline: riprova quando c\u2019\u00e8 connessione.';
+    return 'Non sono riuscito a salvare. Riprova tra poco.';
+  }
+
+  async function saveRecipe(titolo, materie, procedimento) {
+    var ref = await db.collection('ricette').add({
+      titolo: titolo, materie: materie, procedimento: procedimento,
+      autore: email, creata: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    return ref.id;
+  }
+  function updateRecipe(id, titolo, materie, procedimento) {
+    return db.collection('ricette').doc(id).update({
+      titolo: titolo, materie: materie, procedimento: procedimento,
+      modificataDa: email, modificata: firebase.firestore.FieldValue.serverTimestamp()
+    });
+  }
+  function deleteRecipe(id) { return db.collection('ricette').doc(id).delete(); }
+
+  /* ---------- backup JSON ---------- */
+
+  function download(blob, name) {
+    var url = URL.createObjectURL(blob);
+    var a = h('a', { href: url, download: name });
+    document.body.append(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1500);
+  }
+  function exportBackup() {
+    if (!recipes.length) { toast('Non ci sono ancora ricette da salvare.'); return; }
+    var data = {
+      formato: 'ricettario-v1', esportato: new Date().toISOString(),
+      ricette: recipes.map(function (r) {
+        return { id: r.id, titolo: r.titolo, materie: r.materie, procedimento: r.procedimento, ts: r.ts };
+      })
+    };
+    download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+      'ricettario-backup-' + new Date().toISOString().slice(0, 10) + '.json');
+    toast('Backup pronto.');
+  }
+  // Il ripristino aggiunge solo le ricette che mancano: quelle presenti non si toccano.
+  async function importBackup(file) {
+    if (busy) return null;
+    if (file.size > 5 * 1024 * 1024) throw { msg: 'Il file \u00e8 troppo grande per essere un backup del ricettario.' };
+    var obj;
+    try { obj = JSON.parse(await file.text()); } catch (e) { throw { msg: 'Il file non \u00e8 un backup valido.' }; }
+    var list = obj && Array.isArray(obj.ricette) ? obj.ricette : null;
+    if (!list) throw { msg: 'Il file non \u00e8 un backup del ricettario.' };
+    busy = true;
+    try {
+      var have = {};
+      recipes.forEach(function (r) { have[r.id] = true; });
+      var added = 0, skipped = 0;
+      for (var i = 0; i < list.length; i++) {
+        var it = list[i];
+        if (!it || typeof it !== 'object') { skipped++; continue; }
+        var id = str(it.id, 40), titolo = txt(it.titolo, 120), materie = txt(it.materie, 6000), proc = txt(it.procedimento, 12000);
+        if (!/^[A-Za-z0-9]{1,40}$/.test(id) || !titolo || !materie || !proc || have[id]) { skipped++; continue; }
+        try {
+          await db.collection('ricette').doc(id).set({
+            titolo: titolo, materie: materie, procedimento: proc,
+            autore: email, creata: firebase.firestore.FieldValue.serverTimestamp()
+          });
+          have[id] = true; added++;
+        } catch (e) { skipped++; }
+      }
+      return { added: added, skipped: skipped };
+    } finally { busy = false; }
+  }
+
+  /* ---------- lettura da foto (OCR gratuito nel browser) ---------- */
+
+  /* PARSER-START */
+  function parseRecipe(raw) {
+    var reIng = /^\W*(ingredienti|materie prime|occorrente)\b\s*:?\s*/i;
+    var reProc = /^\W*(procedimento|preparazione|esecuzione|come si prepara|metodo|istruzioni)\b\s*:?\s*/i;
+    var reQty = /^[\u2022\-\*\u00b7]?\s*([0-9\u00bd\u00bc\u00be]|q\.?\s?b\.?\b|(un|una|uno|mezzo|mezza|qualche|alcune|alcuni)\s)/i;
+    var lines = String(raw).replace(/\r/g, '').split('\n').map(function (s) { return s.trim(); });
+    var title = '', ing = [], proc = [];
+    var mode = 'head';
+    var hasIngHead = lines.some(function (l) { return reIng.test(l); });
+    lines.forEach(function (l) {
+      if (!l) return;
+      var m;
+      if ((m = l.match(reIng)) && hasIngHead) { mode = 'ing'; var r1 = l.slice(m[0].length).trim(); if (r1) ing.push(r1); return; }
+      if ((m = l.match(reProc))) { mode = 'proc'; var r2 = l.slice(m[0].length).trim(); if (r2) proc.push(r2); return; }
+      if (mode === 'head') {
+        if (!title) { title = l; return; }
+        if (hasIngHead) { proc.push(l); return; }
+        mode = 'auto';
+      }
+      if (mode === 'auto') { (reQty.test(l) ? ing : proc).push(l); return; }
+      if (mode === 'ing') { ing.push(l); return; }
+      proc.push(l);
+    });
+    var materie = ing.map(function (l) { return l.replace(/^[\u2022\-\*\u00b7]\s*/, ''); }).join('\n');
+    var paras = [];
+    proc.forEach(function (l) {
+      l = l.replace(/^\s*(\d+\s*[\.\)]|[\u2022\-\*\u00b7])\s*/, '\u0001');
+      if (l.charAt(0) === '\u0001') { paras.push(l.slice(1).trim()); return; }
+      if (!paras.length || /[\.\!\?:;]$/.test(paras[paras.length - 1])) paras.push(l);
+      else paras[paras.length - 1] += ' ' + l;
+    });
+    return { titolo: title.replace(/\s+/g, ' ').trim().slice(0, 120), materie: materie.trim(), procedimento: paras.join('\n').trim() };
+  }
+  /* PARSER-END */
+
+  function loadScript(src) {
+    return new Promise(function (ok, ko) {
+      var s = document.createElement('script');
+      s.src = src; s.onload = ok; s.onerror = function () { ko(new Error('load')); };
+      document.head.append(s);
+    });
+  }
+  async function ocrFiles(files, onProgress) {
+    if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+    var all = [];
+    for (var i = 0; i < files.length; i++) {
+      var res = await window.Tesseract.recognize(files[i], 'ita', {
+        logger: function (m) {
+          if (m && m.status === 'recognizing text' && typeof m.progress === 'number') onProgress(i + 1, files.length, Math.round(m.progress * 100));
+        }
+      });
+      all.push(res.data.text || '');
+    }
+    return all.join('\n');
+  }
+
+  /* ---------- PDF ---------- */
+
+  function clean(s) {
+    return String(s)
+      .replace(/[\u2018\u2019\u201B]/g, "'").replace(/[\u201C\u201D\u201E]/g, '"')
+      .replace(/[\u2013\u2014]/g, '-').replace(/\u2026/g, '...').replace(/\t/g, ' ')
+      .replace(/[^\n\u0020-\u00FF\u20AC]/g, '');
+  }
+  function makePdf(r) {
+    var jsPDF = window.jspdf.jsPDF;
+    var doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    var W = 210, H = 297, M = 14, CW = W - 2 * M, PAD = 6, FS = 12, LH = 6.4, FOOT = 10;
+    var INK = [27, 42, 34], ACC = [47, 107, 79], FILL = [243, 246, 242], LINE = [200, 212, 203];
+    var y = M, bottom = H - M - FOOT;
+    function newPage() { doc.addPage(); y = M; }
+
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(26);
+    var tl = doc.splitTextToSize(clean(r.titolo), CW - 2 * PAD);
+    var th = PAD + 6 + tl.length * 11 + PAD - 2;
+    doc.setFillColor(ACC[0], ACC[1], ACC[2]);
+    doc.roundedRect(M, y, CW, th, 3, 3, 'F');
+    doc.setTextColor(255, 255, 255); doc.setFontSize(9);
+    doc.text('TITOLO', M + PAD, y + PAD + 1);
+    doc.setFontSize(26);
+    tl.forEach(function (l, i) { doc.text(l, M + PAD, y + PAD + 11 + i * 11); });
+    y += th + 6;
+
+    function toRows(text, bullet) {
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(FS);
+      var indent = bullet ? 6 : 0, rows = [];
+      clean(text).split('\n').map(function (s) { return s.trim(); }).filter(Boolean).forEach(function (p) {
+        var ls = doc.splitTextToSize(p, CW - 2 * PAD - indent);
+        ls.forEach(function (l, i) { rows.push({ t: l, bullet: bullet && i === 0, indent: indent, h: LH }); });
+        rows[rows.length - 1].h += bullet ? 1.2 : 2.6;
+      });
+      return rows;
+    }
+    function drawBox(label, rows, stretch) {
+      var i = 0, first = true;
+      while (first || i < rows.length) {
+        if (y + PAD + 10 + LH * 2 + PAD > bottom) newPage();
+        var top = y, cy = y + PAD + 9, start = i, hh = cy, limit = bottom - PAD;
+        while (i < rows.length && hh + rows[i].h <= limit) { hh += rows[i].h; i++; }
+        if (i === start && i < rows.length) { hh += rows[i].h; i++; }
+        var rectBottom = hh + PAD - 2;
+        if (stretch && i >= rows.length && rectBottom < bottom) rectBottom = bottom;
+        doc.setFillColor(FILL[0], FILL[1], FILL[2]); doc.setDrawColor(LINE[0], LINE[1], LINE[2]); doc.setLineWidth(0.3);
+        doc.roundedRect(M, top, CW, rectBottom - top, 3, 3, 'FD');
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(ACC[0], ACC[1], ACC[2]);
+        doc.text(first ? label : label + ' (continua)', M + PAD, top + PAD + 1);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(FS); doc.setTextColor(INK[0], INK[1], INK[2]);
+        var ty = cy;
+        for (var k = start; k < i; k++) {
+          var row = rows[k];
+          if (row.bullet) { doc.setFillColor(ACC[0], ACC[1], ACC[2]); doc.circle(M + PAD + 1.2, ty - 1.4, 0.9, 'F'); }
+          doc.text(row.t, M + PAD + row.indent, ty);
+          ty += row.h;
+        }
+        y = rectBottom + 6; first = false;
+        if (i < rows.length) newPage();
+      }
+    }
+    drawBox('MATERIE PRIME', toRows(r.materie, true), false);
+    drawBox('PROCEDIMENTO', toRows(r.procedimento, false), true);
+    var n = doc.getNumberOfPages();
+    for (var pg = 1; pg <= n; pg++) {
+      doc.setPage(pg);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(110, 125, 116);
+      doc.text('Ricettario condiviso  |  pagina ' + pg + ' di ' + n, W / 2, H - M + 2, { align: 'center' });
+    }
+    return doc;
+  }
+  function exportPdf(r) {
+    if (!window.jspdf) { toast('Il generatore di PDF non si \u00e8 caricato. Ricarica la pagina.'); return; }
+    try {
+      var name = r.titolo.replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 60) || 'ricetta';
+      makePdf(r).save(name + '.pdf');
+      toast('PDF pronto.');
+    } catch (e) { toast('Non sono riuscito a creare il PDF.'); }
+  }
+
+  /* ---------- schermate ---------- */
+
+  function renderWho() {
+    whoEl.replaceChildren();
+    if (!me) { whoEl.hidden = true; return; }
+    whoEl.hidden = false;
+    whoEl.append(h('span', null, email), h('button', { class: 'linkbtn', type: 'button', onclick: logout }, 'Esci'));
+  }
+
+  function viewSetup() {
+    return [h('div', { class: 'empty' }, h('strong', null, 'Manca la configurazione'),
+      'Apri il file config.js e incolla i dati del tuo progetto Firebase e la tua email. Poi ricarica la pagina.')];
+  }
+  function viewLogin() {
+    return [h('section', { class: 'box center' },
+      h('h2', null, 'Accedi'),
+      h('p', null, 'Entra con il tuo account Google per leggere e aggiungere ricette.'),
+      h('button', { class: 'btn', type: 'button', id: 'login', onclick: login }, 'Accedi con Google'))];
+  }
+  function viewDenied() {
+    return [h('section', { class: 'box center' },
+      h('h2', null, 'Non ancora invitato'),
+      h('p', null, 'L\u2019account ' + email + ' non ha accesso. Chiedi a chi gestisce il ricettario di invitarti con questa email, poi riapri la pagina.'),
+      h('button', { class: 'btn ghost', type: 'button', onclick: logout }, 'Esci e usa un altro account'))];
+  }
+
+  function shareLink() {
+    var url = location.origin + location.pathname;
+    var text = 'Ti invito nel ricettario condiviso. Apri il link e accedi con il tuo account Google: ' + url;
+    if (navigator.share) { navigator.share({ title: 'Ricettario condiviso', text: text }).catch(function () {}); return; }
+    location.href = 'mailto:?subject=' + encodeURIComponent('Invito al ricettario condiviso') + '&body=' + encodeURIComponent(text);
+  }
+  function viewInviti() {
+    var input = h('input', { type: 'email', id: 'inv-mail', placeholder: 'nome@gmail.com', autocomplete: 'off', inputmode: 'email' });
+    var arm = null;
+    var list = invitati.length
+      ? h('ul', { class: 'invites' }, invitati.map(function (m) {
+          var b = h('button', { class: 'btn ghost small', type: 'button' }, 'Togli');
+          b.addEventListener('click', function () {
+            if (arm !== m) { arm = m; b.textContent = 'Sicuro?'; setTimeout(function () { if (arm === m) { arm = null; b.textContent = 'Togli'; } }, 3000); return; }
+            db.collection('invitati').doc(m).delete().then(function () { toast('Accesso tolto a ' + m + '.'); })
+              .catch(function (e) { toast(writeErr(e)); });
+          });
+          return h('li', null, h('span', null, m), b);
+        }))
+      : h('p', { class: 'hint' }, 'Nessun invitato per ora. Solo tu hai accesso.');
+    return h('section', { class: 'box' },
+      h('span', { class: 'label' }, 'Inviti'),
+      h('p', { class: 'hint' }, 'Aggiungi l\u2019email Google di chi vuoi far entrare, poi mandagli il link. Chi non \u00e8 nell\u2019elenco non vede nulla.'),
+      h('div', { class: 'row' }, input,
+        h('button', { class: 'btn', type: 'button', onclick: function () {
+          var m = norm(input.value);
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m)) { toast('Scrivi un\u2019email valida.'); return; }
+          db.collection('invitati').doc(m).set({ email: m, invitatoDa: email, creato: firebase.firestore.FieldValue.serverTimestamp() })
+            .then(function () { input.value = ''; toast('Invitato: ' + m + '. Ora mandagli il link.'); })
+            .catch(function (e) { toast(writeErr(e)); });
+        } }, 'Invita')),
+      list,
+      h('div', { class: 'actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: shareLink }, 'Manda il link')));
+  }
+
+  function viewIndice() {
+    var head = h('div', { class: 'index-head' },
+      h('h2', null, 'Indice', h('small', null, loaded ? (recipes.length === 1 ? '1 ricetta' : recipes.length + ' ricette') : 'Carico le ricette\u2026')),
+      h('a', { class: 'plus', href: '#nuova', 'aria-label': 'Nuova ricetta', title: 'Nuova ricetta' }));
+    var body;
+    if (!loaded) body = h('div', { class: 'empty' }, 'Un attimo, sto aprendo il ricettario\u2026');
+    else if (!recipes.length) body = h('div', { class: 'empty' }, h('strong', null, 'Nessuna ricetta, per ora'), 'Tocca il + per aggiungere la prima.');
+    else {
+      var groups = [], cur = null;
+      recipes.forEach(function (r) {
+        var l = letterOf(r.titolo);
+        if (!cur || cur.l !== l) { cur = { l: l, items: [] }; groups.push(cur); }
+        cur.items.push(r);
+      });
+      body = groups.map(function (g) {
+        return h('section', { class: 'letter' }, h('h3', null, g.l),
+          h('ul', null, g.items.map(function (r) { return h('li', null, h('a', { href: '#r-' + r.id }, r.titolo)); })));
+      });
+    }
+    var fileIn = h('input', { type: 'file', id: 'backup-file', accept: '.json,application/json', hidden: true, onchange: function (ev) {
+      var f = ev.target.files && ev.target.files[0];
+      ev.target.value = '';
+      if (!f) return;
+      importBackup(f).then(function (res) {
+        if (!res) return;
+        toast(res.added ? 'Ripristino completato: ' + res.added + (res.added === 1 ? ' ricetta aggiunta' : ' ricette aggiunte') +
+          (res.skipped ? ', ' + res.skipped + ' gi\u00e0 presenti o non valide.' : '.') : 'Nessuna ricetta da aggiungere: erano gi\u00e0 tutte presenti.');
+      }).catch(function (e) { toast(writeErr(e)); });
+    } });
+    var backup = h('section', { class: 'box' },
+      h('span', { class: 'label' }, 'Backup'),
+      h('p', { class: 'hint' }, 'Il backup \u00e8 un file JSON con tutte le ricette. Il ripristino aggiunge solo quelle che mancano e non tocca quelle gi\u00e0 presenti.'),
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn ghost', type: 'button', id: 'backup-save', onclick: exportBackup }, 'Scarica backup'),
+        h('button', { class: 'btn ghost', type: 'button', id: 'backup-load', onclick: function () { fileIn.click(); } }, 'Ripristina da backup')),
+      fileIn);
+    return [head, body, backup, isOwner ? viewInviti() : null];
+  }
+
+  function viewRicetta(id) {
+    var r = null;
+    recipes.forEach(function (x) { if (x.id === id) r = x; });
+    var back = h('a', { class: 'back', href: '#' }, '\u2039 Indice');
+    if (!r) {
+      return [back, h('div', { class: 'empty' }, loaded
+        ? [h('strong', null, 'Ricetta non trovata'), 'Potrebbe essere stata eliminata, oppure non \u00e8 ancora arrivata. Torna all\u2019indice e riprova.']
+        : 'Carico la ricetta\u2026')];
+    }
+    var lines = r.materie.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+    var steps = r.procedimento.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+    var by = r.autore ? 'Aggiunta da ' + r.autore.split('@')[0] + ' il ' + new Date(r.ts).toLocaleDateString('it-IT') : '';
+    if (r.modificataDa) by += (by ? ' \u00b7 ' : '') + 'Modificata da ' + r.modificataDa.split('@')[0] + (r.tm ? ' il ' + new Date(r.tm).toLocaleDateString('it-IT') : '');
+
+    var actions = h('div', { class: 'actions' });
+    var confirmDel = h('section', { class: 'box confirm', hidden: true });
+    var yes = h('button', { class: 'btn danger', type: 'button', id: 'del-yes' }, 'S\u00ec, elimina per tutti');
+    var no = h('button', { class: 'btn ghost', type: 'button', id: 'del-no' }, 'Annulla');
+    yes.addEventListener('click', function () {
+      if (busy) return;
+      busy = true; yes.disabled = true; yes.textContent = 'Elimino\u2026';
+      deleteRecipe(r.id).then(function () {
+        busy = false; toast('Ricetta eliminata.'); location.hash = '';
+      }).catch(function (e) {
+        busy = false; yes.disabled = false; yes.textContent = 'S\u00ec, elimina per tutti'; toast(writeErr(e));
+      });
+    });
+    no.addEventListener('click', function () { confirmDel.hidden = true; actions.hidden = false; });
+    confirmDel.append(
+      h('p', null, 'Eliminare \u00ab' + r.titolo + '\u00bb per tutti? Non si pu\u00f2 annullare. Se vuoi tenerne una copia, scarica prima il PDF o il backup.'),
+      h('div', { class: 'actions' }, yes, no));
+    actions.append(
+      h('button', { class: 'btn', type: 'button', id: 'pdf-btn', onclick: function () { exportPdf(r); } }, 'Scarica PDF'),
+      h('a', { class: 'btn ghost', href: '#m-' + r.id, id: 'edit-btn' }, 'Modifica'),
+      h('button', { class: 'btn ghost danger', type: 'button', id: 'del-btn', onclick: function () { actions.hidden = true; confirmDel.hidden = false; } }, 'Elimina'));
+    return [
+      back,
+      h('section', { class: 'box title-box' }, h('span', { class: 'label' }, 'Titolo'), h('h1', null, r.titolo), by ? h('p', { class: 'meta' }, by) : null),
+      h('section', { class: 'box' }, h('span', { class: 'label' }, 'Materie prime'),
+        h('ul', { class: 'ingredients' }, lines.map(function (l) { return h('li', null, l); }))),
+      h('section', { class: 'box' }, h('span', { class: 'label' }, 'Procedimento'),
+        h('div', { class: 'steps' }, steps.map(function (p) { return h('p', null, p); }))),
+      actions,
+      confirmDel
+    ];
+  }
+
+  function viewModifica(id) {
+    var r = null;
+    recipes.forEach(function (x) { if (x.id === id) r = x; });
+    if (!r) {
+      return [h('a', { class: 'back', href: '#' }, '\u2039 Indice'),
+        h('div', { class: 'empty' }, loaded
+          ? [h('strong', null, 'Ricetta non trovata'), 'Potrebbe essere stata eliminata.']
+          : 'Carico la ricetta\u2026')];
+    }
+    var err = h('p', { class: 'note err', id: 'form-err' });
+    var t = h('input', { type: 'text', id: 'f-titolo', maxlength: '120', autocomplete: 'off', value: r.titolo });
+    var m = h('textarea', { id: 'f-materie', rows: '8', maxlength: '6000' });
+    var p = h('textarea', { id: 'f-procedimento', rows: '12', maxlength: '12000' });
+    m.value = r.materie; p.value = r.procedimento;
+
+    var formActions = h('div', { class: 'actions' },
+      h('button', { class: 'btn', type: 'submit', id: 'f-save' }, 'Salva modifiche'),
+      h('a', { class: 'btn ghost', href: '#r-' + r.id }, 'Annulla'));
+    var yes = h('button', { class: 'btn', type: 'button', id: 'f-yes' }, 'Conferma e salva');
+    var no = h('button', { class: 'btn ghost', type: 'button', id: 'f-no' }, 'Torna alla modifica');
+    var confirmBox = h('section', { class: 'box confirm', hidden: true },
+      h('p', null, 'Salvare le modifiche a \u00ab' + r.titolo + '\u00bb? La nuova versione sostituisce quella attuale e la vedono tutti.'),
+      h('div', { class: 'actions' }, yes, no));
+    var pending = null;
+
+    no.addEventListener('click', function () { confirmBox.hidden = true; formActions.hidden = false; });
+    yes.addEventListener('click', function () {
+      if (busy || !pending) return;
+      busy = true; yes.disabled = true; yes.textContent = 'Salvo\u2026';
+      updateRecipe(r.id, pending.t, pending.m, pending.p).then(function () {
+        busy = false; toast('Modifiche salvate.'); location.hash = 'r-' + r.id;
+      }).catch(function (e) {
+        busy = false; yes.disabled = false; yes.textContent = 'Conferma e salva';
+        confirmBox.hidden = true; formActions.hidden = false; err.textContent = writeErr(e);
+      });
+    });
+    var form = h('form', { novalidate: true, style: 'display:flex;flex-direction:column;gap:20px',
+      onsubmit: function (ev) {
+        ev.preventDefault();
+        var tv = t.value.trim(), mv = m.value.trim(), pv = p.value.trim();
+        err.textContent = '';
+        if (!tv || !mv || !pv) { err.textContent = 'Compila tutti e tre i riquadri: titolo, materie prime e procedimento.'; return; }
+        if (tv === r.titolo && mv === r.materie.trim() && pv === r.procedimento.trim()) { err.textContent = 'Non hai cambiato niente.'; return; }
+        pending = { t: tv, m: mv, p: pv };
+        formActions.hidden = true; confirmBox.hidden = false;
+      } },
+      h('section', { class: 'box' }, h('label', { for: 'f-titolo' }, 'Titolo'), t),
+      h('section', { class: 'box' }, h('label', { for: 'f-materie' }, 'Materie prime'), m, h('p', { class: 'hint' }, 'Una per riga, con le quantit\u00e0.')),
+      h('section', { class: 'box' }, h('label', { for: 'f-procedimento' }, 'Procedimento'), p),
+      err, formActions, confirmBox);
+    return [h('a', { class: 'back', href: '#r-' + r.id }, '\u2039 Torna alla ricetta'), h('h2', null, 'Modifica ricetta'), form];
+  }
+
+  function viewNuova() {
+    var err = h('p', { class: 'note err', id: 'form-err' });
+    var t = h('input', { type: 'text', id: 'f-titolo', maxlength: '120', autocomplete: 'off', placeholder: 'Es. Risotto ai funghi porcini' });
+    var m = h('textarea', { id: 'f-materie', rows: '8', maxlength: '6000', placeholder: '320 g di riso carnaroli\n300 g di funghi porcini\n1 scalogno\n\u2026' });
+    var p = h('textarea', { id: 'f-procedimento', rows: '12', maxlength: '12000', placeholder: 'Scrivi un passaggio per riga.' });
+    var save = h('button', { class: 'btn', type: 'submit', id: 'f-save' }, 'Salva ricetta');
+
+    var status = h('p', { class: 'hint', id: 'scan-status', role: 'status' });
+    var file = h('input', { type: 'file', id: 'scan-file', accept: 'image/*', multiple: true, hidden: true });
+    var scanBtn = h('button', { class: 'btn ghost', type: 'button', id: 'scan-btn', onclick: function () { file.click(); } }, 'Leggi da foto');
+    file.addEventListener('change', function () {
+      var files = Array.prototype.slice.call(file.files || [], 0, 6);
+      file.value = '';
+      if (!files.length) return;
+      scanBtn.disabled = true; status.className = 'hint'; status.textContent = 'Preparo la lettura\u2026 la prima volta scarica la lingua italiana.';
+      ocrFiles(files, function (n, tot, pct) {
+        status.textContent = 'Leggo la foto ' + n + ' di ' + tot + '\u2026 ' + pct + '%';
+      }).then(function (text) {
+        if (!text.trim()) throw { code: 'vuoto' };
+        var rec = parseRecipe(text), skipped = false;
+        [[t, rec.titolo], [m, rec.materie], [p, rec.procedimento]].forEach(function (pair) {
+          if (!pair[1]) return;
+          if (pair[0].value.trim()) { skipped = true; return; }
+          pair[0].value = pair[1];
+        });
+        status.textContent = 'Fatto. Il riconoscimento pu\u00f2 sbagliare qualche parola: controlla i tre riquadri e correggi prima di salvare.' +
+          (skipped ? ' I riquadri gi\u00e0 compilati non sono stati toccati.' : '');
+      }).catch(function (e) {
+        status.className = 'note err';
+        status.textContent = e && e.code === 'vuoto'
+          ? 'Non ho trovato testo nella foto. Prova con una foto pi\u00f9 vicina e ben illuminata.'
+          : 'Non sono riuscito a leggere la foto. Controlla la connessione e riprova.';
+      }).then(function () { scanBtn.disabled = false; });
+    });
+    var scanBox = h('section', { class: 'box' },
+      h('span', { class: 'label' }, 'Da una foto'),
+      h('p', { class: 'hint' }, 'Fotografa o carica la pagina di una ricetta: il testo viene letto direttamente sul tuo telefono, gratis, e compila i tre riquadri. Puoi scegliere pi\u00f9 foto.'),
+      h('div', { class: 'actions' }, scanBtn), file, status);
+
+    var form = h('form', { novalidate: true, style: 'display:flex;flex-direction:column;gap:20px',
+      onsubmit: function (ev) {
+        ev.preventDefault();
+        if (busy) return;
+        var tv = t.value.trim(), mv = m.value.trim(), pv = p.value.trim();
+        err.textContent = '';
+        if (!tv || !mv || !pv) { err.textContent = 'Compila tutti e tre i riquadri: titolo, materie prime e procedimento.'; return; }
+        busy = true; save.disabled = true; save.textContent = 'Salvo\u2026';
+        saveRecipe(tv, mv, pv).then(function (id) {
+          busy = false; toast('Ricetta aggiunta.'); location.hash = 'r-' + id;
+        }).catch(function (e) {
+          busy = false; err.textContent = writeErr(e); save.disabled = false; save.textContent = 'Salva ricetta';
+        });
+      } },
+      h('section', { class: 'box' }, h('label', { for: 'f-titolo' }, 'Titolo'), t),
+      h('section', { class: 'box' }, h('label', { for: 'f-materie' }, 'Materie prime'), m, h('p', { class: 'hint' }, 'Una per riga, con le quantit\u00e0.')),
+      h('section', { class: 'box' }, h('label', { for: 'f-procedimento' }, 'Procedimento'), p),
+      err,
+      h('div', { class: 'actions' }, save, h('a', { class: 'btn ghost', href: '#' }, 'Annulla')));
+    return [h('a', { class: 'back', href: '#' }, '\u2039 Indice'), h('h2', null, 'Nuova ricetta'), scanBox, form];
+  }
+
+  function render() {
+    renderWho();
+    var nodes;
+    if (!configOk()) nodes = viewSetup();
+    else if (!me) nodes = auth ? viewLogin() : [];
+    else if (allowed === false) nodes = viewDenied();
+    else if (allowed !== true) nodes = [h('div', { class: 'empty' }, 'Controllo l\u2019accesso\u2026')];
+    else {
+      var r = route();
+      nodes = r.view === 'ricetta' ? viewRicetta(r.id)
+        : (r.view === 'modifica' ? viewModifica(r.id) : (r.view === 'nuova' ? viewNuova() : viewIndice()));
+    }
+    app.replaceChildren.apply(app, [].concat(nodes).filter(Boolean));
+  }
+
+  window.addEventListener('hashchange', function () { render(); window.scrollTo(0, 0); });
+  start();
+})();
+</script>
+</body>
+</html>
