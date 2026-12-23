@@ -83,6 +83,17 @@
   .ingredients { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .ingredients li { display: flex; gap: 10px; align-items: baseline; overflow-wrap: anywhere; }
   .ingredients li::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); transform: translateY(-1px); }
+  .scale-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+  .scale-bar .hint { flex: 1 1 200px; }
+  .scale-state { font-weight: 600; color: var(--accent); }
+  .ingredients input.qty {
+    width: 5.6em; flex: none; padding: 6px 8px; text-align: right; font-weight: 600; border-radius: 8px;
+    border-color: var(--accent); line-height: 1.3;
+  }
+  .ingredients li.scalable { align-items: flex-start; }
+  .ingredients li.scalable::before { margin-top: 0.95em; }
+  .ingredients .qline { flex: 1; min-width: 0; line-height: 2.3; overflow-wrap: anywhere; }
+  .ingredients .qline input.qty { display: inline-block; vertical-align: middle; margin: 0 2px; }
   .steps { display: flex; flex-direction: column; gap: 10px; }
   .steps p { margin: 0; overflow-wrap: anywhere; max-width: 65ch; }
 
@@ -148,7 +159,7 @@
 <script>
 (function () {
   'use strict';
-  var VERSIONE = '1.1.4';
+  var VERSIONE = '1.2.0';
   var CFG = window.RICETTARIO_CONFIG || {};
   var app = document.getElementById('app');
   var noteEl = document.getElementById('note');
@@ -674,6 +685,45 @@
     return [head, body, backup, isOwner ? viewInviti() : null];
   }
 
+  /* ---------- quantità che si riproporzionano ---------- */
+  var NUM = '(?:\\d+\\s+\\d+\\/\\d+|\\d+\\s*\\/\\s*\\d+|\\d+(?:[.,]\\d+)?|[\\u00bd\\u00bc\\u00be\\u2153\\u2154])';
+  var RE_QTY = new RegExp('^[\\u2022\\-\\*\\u00b7]?\\s*((?:porzioni|persone|dosi per)\\s*:?\\s*(?:circa\\s+)?)?(' + NUM + ')(?:\\s*[-\\u2013]\\s*(' + NUM + '))?', 'i');
+  var FRAC = { '\u00bd': 0.5, '\u00bc': 0.25, '\u00be': 0.75, '\u2153': 1 / 3, '\u2154': 2 / 3 };
+  function toNum(t) {
+    t = String(t).trim();
+    if (FRAC[t] != null) return FRAC[t];
+    var m = t.match(/^(\d+)\s+(\d+)\s*\/\s*(\d+)$/);
+    if (m) return +m[1] + (+m[2]) / (+m[3]);
+    m = t.match(/^(\d+)\s*\/\s*(\d+)$/);
+    if (m) return +m[2] ? (+m[1]) / (+m[2]) : NaN;
+    return parseFloat(t.replace(',', '.'));
+  }
+  function fmtNum(n) {
+    if (!isFinite(n)) return '';
+    var d = n >= 100 ? 0 : n >= 10 ? 1 : 2;
+    return String(+n.toFixed(d)).replace('.', ',');
+  }
+  // Riconosce una riga con quantità all'inizio (es. "200 g farina", "1/2 limone", "2-3 uova").
+  function parseQty(line) {
+    var m = line.match(RE_QTY);
+    if (!m) return null;
+    var a = toNum(m[2]);
+    if (!isFinite(a) || a <= 0) return null;
+    var b = m[3] ? toNum(m[3]) : null;
+    var rest = line.slice(m[0].length).replace(/^\s+/, '');
+    return { pre: m[1] || '', a: a, b: b && isFinite(b) ? b : null, rest: rest, all: !!m[1] };
+  }
+  // Nel resto della riga scala i numeri dopo "~" (e tutti, nelle righe delle porzioni).
+  function scaleRest(rest, f, all) {
+    var re = all ? /(^|[^\w.,\/])(\d+(?:[.,]\d+)?)(?![\w])/g : /(~\s*)(\d+(?:[.,]\d+)?)/g;
+    return rest.replace(re, function (_, pre, n) { return pre + fmtNum(parseFloat(n.replace(',', '.')) * f); });
+  }
+  function scaledLine(it, f) {
+    var q = fmtNum(it.a * f) + (it.b != null ? '\u2013' + fmtNum(it.b * f) : '');
+    var rest = scaleRest(it.rest, f, it.all);
+    return it.pre + q + (rest ? ' ' + rest : '');
+  }
+
   function viewRicetta(id) {
     var r = null;
     recipes.forEach(function (x) { if (x.id === id) r = x; });
@@ -687,6 +737,68 @@
     var steps = r.procedimento.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
     var by = r.autore ? 'Aggiunta da ' + r.autore.split('@')[0] + ' il ' + new Date(r.ts).toLocaleDateString('it-IT') : '';
     if (r.modificataDa) by += (by ? ' \u00b7 ' : '') + 'Modificata da ' + r.modificataDa.split('@')[0] + (r.tm ? ' il ' + new Date(r.tm).toLocaleDateString('it-IT') : '');
+
+    // Riquadro delle materie prime, con il calcolo delle quantità (non cambia la ricetta salvata).
+    var factor = 1, scaleOn = false, items = [];
+    var ul = h('ul', { class: 'ingredients' });
+    var scaleBtn = h('button', { class: 'btn ghost small', type: 'button', id: 'scale-btn', 'aria-pressed': 'false' }, 'Cambia quantità');
+    var resetBtn = h('button', { class: 'btn ghost small', type: 'button', id: 'scale-reset', hidden: true }, 'Quantità originali');
+    var scaleInfo = h('p', { class: 'hint', id: 'scale-info', hidden: true });
+    var scaleBar = h('div', { class: 'scale-bar' }, scaleBtn, resetBtn, scaleInfo);
+    var ingBox = h('section', { class: 'box' }, h('span', { class: 'label' }, 'Materie prime'), scaleBar, ul);
+    function updateInfo() {
+      if (!scaleOn) { scaleInfo.hidden = true; resetBtn.hidden = true; return; }
+      scaleInfo.hidden = false;
+      resetBtn.hidden = Math.abs(factor - 1) < 1e-9;
+      scaleInfo.replaceChildren();
+      if (Math.abs(factor - 1) < 1e-9) scaleInfo.append('Scrivi una nuova quantità in una riga: le altre si adattano da sole. La ricetta salvata non cambia.');
+      else scaleInfo.append('Quantità moltiplicate per ', h('span', { class: 'scale-state' }, '×' + fmtNum(factor)), '. Il PDF userà queste quantità. La ricetta salvata non cambia.');
+    }
+    function refresh(skip) {
+      items.forEach(function (it) {
+        if (it.input !== skip) it.input.value = fmtNum(it.q.a * factor);
+        it.bSpan.textContent = it.q.b != null ? '–' + fmtNum(it.q.b * factor) : '';
+        it.rSpan.textContent = scaleRest(it.q.rest, factor, it.q.all) ? ' ' + scaleRest(it.q.rest, factor, it.q.all) : '';
+      });
+      updateInfo();
+    }
+    function buildList() {
+      items = [];
+      ul.replaceChildren();
+      lines.forEach(function (l) {
+        var q = scaleOn ? parseQty(l) : null;
+        if (!q) { ul.append(h('li', null, l)); return; }
+        var input = h('input', { type: 'text', inputmode: 'decimal', class: 'qty', autocomplete: 'off', 'aria-label': 'Quantità: ' + l });
+        var it = { q: q, input: input, bSpan: h('span'), rSpan: h('span') };
+        input.value = fmtNum(q.a * factor);
+        input.addEventListener('input', function () {
+          var v = toNum(input.value);
+          if (!isFinite(v) || v <= 0) return;
+          var f = v / q.a;
+          if (f > 1000 || f < 0.001) return;
+          factor = f; refresh(input);
+        });
+        input.addEventListener('change', function () { input.value = fmtNum(q.a * factor); });
+        items.push(it);
+        ul.append(h('li', { class: 'scalable' }, h('div', { class: 'qline' }, q.pre, input, it.bSpan, it.rSpan)));
+      });
+      refresh(null);
+    }
+    scaleBtn.addEventListener('click', function () {
+      scaleOn = !scaleOn; factor = 1;
+      scaleBtn.setAttribute('aria-pressed', String(scaleOn));
+      scaleBtn.textContent = scaleOn ? 'Chiudi il calcolo' : 'Cambia quantità';
+      buildList();
+    });
+    resetBtn.addEventListener('click', function () { factor = 1; refresh(null); });
+    buildList();
+    function recipeForPdf() {
+      if (!scaleOn || Math.abs(factor - 1) < 1e-9) return r;
+      var out = {};
+      Object.keys(r).forEach(function (k) { out[k] = r[k]; });
+      out.materie = lines.map(function (l) { var q = parseQty(l); return q ? scaledLine(q, factor) : l; }).join('\n');
+      return out;
+    }
 
     var actions = h('div', { class: 'actions' });
     var confirmDel = h('section', { class: 'box confirm', hidden: true });
@@ -706,14 +818,13 @@
       h('p', null, 'Eliminare \u00ab' + r.titolo + '\u00bb per tutti? Non si pu\u00f2 annullare. Se vuoi tenerne una copia, scarica prima il PDF o il backup.'),
       h('div', { class: 'actions' }, yes, no));
     actions.append(
-      h('button', { class: 'btn', type: 'button', id: 'pdf-btn', onclick: function () { exportPdf(r); } }, 'Scarica PDF'),
+      h('button', { class: 'btn', type: 'button', id: 'pdf-btn', onclick: function () { exportPdf(recipeForPdf()); } }, 'Scarica PDF'),
       h('a', { class: 'btn ghost', href: '#m-' + r.id, id: 'edit-btn' }, 'Modifica'),
       h('button', { class: 'btn ghost danger', type: 'button', id: 'del-btn', onclick: function () { actions.hidden = true; confirmDel.hidden = false; } }, 'Elimina'));
     return [
       back,
       h('section', { class: 'box title-box' }, h('span', { class: 'label' }, 'Titolo'), h('h1', null, r.titolo), by ? h('p', { class: 'meta' }, by) : null),
-      h('section', { class: 'box' }, h('span', { class: 'label' }, 'Materie prime'),
-        h('ul', { class: 'ingredients' }, lines.map(function (l) { return h('li', null, l); }))),
+      ingBox,
       h('section', { class: 'box' }, h('span', { class: 'label' }, 'Procedimento'),
         h('div', { class: 'steps' }, steps.map(function (p) { return h('p', null, p); }))),
       actions,
