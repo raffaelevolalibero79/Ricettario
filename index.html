@@ -148,7 +148,7 @@
 <script>
 (function () {
   'use strict';
-  var VERSIONE = '1.1.2';
+  var VERSIONE = '1.1.4';
   var CFG = window.RICETTARIO_CONFIG || {};
   var app = document.getElementById('app');
   var noteEl = document.getElementById('note');
@@ -410,18 +410,87 @@
       document.head.append(s);
     });
   }
-  async function ocrFiles(files, onProgress) {
-    if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
-    var all = [];
-    for (var i = 0; i < files.length; i++) {
-      var res = await window.Tesseract.recognize(files[i], 'ita', {
-        logger: function (m) {
-          if (m && m.status === 'recognizing text' && typeof m.progress === 'number') onProgress(i + 1, files.length, Math.round(m.progress * 100));
-        }
+  // Prepara la foto: la raddrizza secondo i dati della fotocamera, la porta a una misura adatta
+  // alla lettura, la rende in scala di grigi con piu contrasto e, se serve, la ruota.
+  async function prepCanvas(file, rot) {
+    var src;
+    try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+    catch (e) {
+      src = await new Promise(function (ok, ko) {
+        var url = URL.createObjectURL(file), img = new Image();
+        img.onload = function () { URL.revokeObjectURL(url); ok(img); };
+        img.onerror = function () { URL.revokeObjectURL(url); ko(new Error('img')); };
+        img.src = url;
       });
-      all.push(res.data.text || '');
     }
-    return all.join('\n');
+    var w = src.width || src.naturalWidth, hh = src.height || src.naturalHeight;
+    var long = Math.max(w, hh);
+    var target = long > 2600 ? 2400 : (long < 1500 ? Math.min(1800, long * 2) : long);
+    var k = target / long, dw = Math.round(w * k), dh = Math.round(hh * k);
+    var swap = rot === 90 || rot === 270;
+    var cv = document.createElement('canvas');
+    cv.width = swap ? dh : dw; cv.height = swap ? dw : dh;
+    var cx = cv.getContext('2d');
+    cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+    cx.save();
+    cx.translate(cv.width / 2, cv.height / 2);
+    cx.rotate(rot * Math.PI / 180);
+    try { cx.filter = 'grayscale(1) contrast(1.3)'; } catch (e) {}
+    cx.drawImage(src, -dw / 2, -dh / 2, dw, dh);
+    cx.restore();
+    if (src.close) src.close();
+    return cv;
+  }
+
+  async function makeWorker(onLog) {
+    var attempts = [{}, { langPath: 'https://tessdata.projectnaptha.com/4.0.0' }];
+    var last = null;
+    for (var a = 0; a < attempts.length; a++) {
+      try {
+        var opts = Object.assign({ logger: onLog }, attempts[a]);
+        return await window.Tesseract.createWorker('ita', 1, opts);
+      } catch (e) { last = e; }
+    }
+    throw { code: 'rete-lingua', detail: last && last.message };
+  }
+
+  async function ocrFiles(files, setStatus) {
+    if (!window.Tesseract) {
+      setStatus('Scarico il lettore di testo\u2026');
+      try { await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'); }
+      catch (e) { throw { code: 'rete-lettore' }; }
+      if (!window.Tesseract) throw { code: 'rete-lettore' };
+    }
+    var cur = { n: 1, tot: files.length, rot: 0 };
+    var worker = await makeWorker(function (m) {
+      if (!m || !m.status) return;
+      var pct = typeof m.progress === 'number' ? ' ' + Math.round(m.progress * 100) + '%' : '';
+      if (m.status === 'recognizing text') setStatus('Leggo la foto ' + cur.n + ' di ' + cur.tot + (cur.rot ? ' (ruotata)' : '') + '\u2026' + pct);
+      else if (/language/.test(m.status)) setStatus('Scarico la lingua italiana (solo la prima volta)\u2026' + pct);
+      else if (/core/.test(m.status)) setStatus('Scarico il motore di lettura (solo la prima volta)\u2026' + pct);
+      else setStatus('Preparo la lettura\u2026');
+    });
+    var texts = [], confs = [];
+    try {
+      for (var i = 0; i < files.length; i++) {
+        cur.n = i + 1;
+        var best = null, rots = [0, 90, 270, 180];
+        for (var r = 0; r < rots.length; r++) {
+          cur.rot = rots[r];
+          var cv;
+          try { cv = await prepCanvas(files[i], rots[r]); } catch (e) { throw { code: 'immagine' }; }
+          var res = await worker.recognize(cv);
+          var text = String((res && res.data && res.data.text) || '').trim();
+          var conf = Number(res && res.data && res.data.confidence) || 0;
+          var score = conf * Math.min(text.length, 500);
+          if (!best || score > best.score) best = { text: text, conf: conf, score: score };
+          if (best.conf >= 55 && best.text.length >= 30) break;   // lettura buona: niente rotazioni
+        }
+        texts.push(best.text); confs.push(best.conf);
+      }
+    } finally { try { await worker.terminate(); } catch (e) {} }
+    var avg = confs.reduce(function (a, b) { return a + b; }, 0) / confs.length;
+    return { text: texts.join('\n'), conf: avg };
   }
 
   /* ---------- PDF ---------- */
@@ -591,16 +660,16 @@
       if (!f) return;
       importBackup(f).then(function (res) {
         if (!res) return;
-        toast(res.added ? 'Ripristino completato: ' + res.added + (res.added === 1 ? ' ricetta aggiunta' : ' ricette aggiunte') +
+        toast(res.added ? 'Importazione completata: ' + res.added + (res.added === 1 ? ' ricetta aggiunta' : ' ricette aggiunte') +
           (res.skipped ? ', ' + res.skipped + ' gi\u00e0 presenti o non valide.' : '.') : 'Nessuna ricetta da aggiungere: erano gi\u00e0 tutte presenti.');
       }).catch(function (e) { toast(writeErr(e)); });
     } });
     var backup = h('section', { class: 'box' },
-      h('span', { class: 'label' }, 'Backup'),
-      h('p', { class: 'hint' }, 'Il backup \u00e8 un file JSON con tutte le ricette. Il ripristino aggiunge solo quelle che mancano e non tocca quelle gi\u00e0 presenti.'),
+      h('span', { class: 'label' }, 'Backup e importazione'),
+      h('p', { class: 'hint' }, 'Il backup \u00e8 un file JSON con tutte le ricette. Importare o ripristinare aggiunge solo le ricette che mancano e non tocca quelle gi\u00e0 presenti. Serve anche per caricare le ricette che Claude ti prepara da una foto.'),
       h('div', { class: 'actions' },
         h('button', { class: 'btn ghost', type: 'button', id: 'backup-save', onclick: exportBackup }, 'Scarica backup'),
-        h('button', { class: 'btn ghost', type: 'button', id: 'backup-load', onclick: function () { fileIn.click(); } }, 'Ripristina da backup')),
+        h('button', { class: 'btn ghost', type: 'button', id: 'backup-load', onclick: function () { fileIn.click(); } }, 'Importa o ripristina da file')),
       fileIn);
     return [head, body, backup, isOwner ? viewInviti() : null];
   }
@@ -720,23 +789,29 @@
       file.value = '';
       if (!files.length) return;
       scanBtn.disabled = true; status.className = 'hint'; status.textContent = 'Preparo la lettura\u2026 la prima volta scarica la lingua italiana.';
-      ocrFiles(files, function (n, tot, pct) {
-        status.textContent = 'Leggo la foto ' + n + ' di ' + tot + '\u2026 ' + pct + '%';
-      }).then(function (text) {
-        if (!text.trim()) throw { code: 'vuoto' };
+      ocrFiles(files, function (msg) { status.className = 'hint'; status.textContent = msg; }).then(function (out) {
+        var text = out.text;
+        if ((text.match(/[A-Za-z\u00c0-\u00ff]/g) || []).length < 12) throw { code: 'vuoto' };
         var rec = parseRecipe(text), skipped = false;
         [[t, rec.titolo], [m, rec.materie], [p, rec.procedimento]].forEach(function (pair) {
           if (!pair[1]) return;
           if (pair[0].value.trim()) { skipped = true; return; }
           pair[0].value = pair[1];
         });
-        status.textContent = 'Fatto. Il riconoscimento pu\u00f2 sbagliare qualche parola: controlla i tre riquadri e correggi prima di salvare.' +
+        status.className = 'hint';
+        status.textContent = (out.conf < 50 ? 'Fatto, ma la lettura \u00e8 incerta: controlla bene ogni riquadro. ' : 'Fatto. ') +
+          'Il riconoscimento pu\u00f2 sbagliare qualche parola: controlla i tre riquadri e correggi prima di salvare.' +
           (skipped ? ' I riquadri gi\u00e0 compilati non sono stati toccati.' : '');
       }).catch(function (e) {
+        if (window.console) console.error('OCR', e);
+        var c = e && e.code;
         status.className = 'note err';
-        status.textContent = e && e.code === 'vuoto'
-          ? 'Non ho trovato testo nella foto. Prova con una foto pi\u00f9 vicina e ben illuminata.'
-          : 'Non sono riuscito a leggere la foto. Controlla la connessione e riprova.';
+        status.textContent =
+          c === 'vuoto' ? 'Ho aperto la foto ma non ho letto testo. Il lettore legge solo il testo stampato (libri, stampe, schermo), non la scrittura a mano. Metti la pagina dritta, ben illuminata e vicina, una pagina per foto.'
+          : c === 'rete-lettore' ? 'Non riesco a scaricare il lettore di testo. Serve internet: controlla la connessione e riprova.'
+          : c === 'rete-lingua' ? 'Non riesco a scaricare la lingua italiana per la lettura. Riprova con una connessione migliore.'
+          : c === 'immagine' ? 'Non riesco ad aprire questa foto. Prova con un\u2019altra, oppure fai uno screenshot.'
+          : 'Non sono riuscito a leggere la foto.' + (e && e.message ? ' (' + String(e.message).slice(0, 80) + ')' : '');
       }).then(function () { scanBtn.disabled = false; });
     });
     var scanBox = h('section', { class: 'box' },
