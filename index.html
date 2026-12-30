@@ -83,6 +83,7 @@
   .ingredients { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .ingredients li { display: flex; gap: 10px; align-items: baseline; overflow-wrap: anywhere; }
   .ingredients li::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); transform: translateY(-1px); }
+  .qs { color: var(--accent); font-weight: 700; }
   .scale-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
   .scale-bar .hint { flex: 1 1 200px; }
   .scale-state { font-weight: 600; color: var(--accent); }
@@ -159,7 +160,7 @@
 <script>
 (function () {
   'use strict';
-  var VERSIONE = '1.2.0';
+  var VERSIONE = '1.2.1';
   var CFG = window.RICETTARIO_CONFIG || {};
   var app = document.getElementById('app');
   var noteEl = document.getElementById('note');
@@ -720,8 +721,41 @@
   }
   function scaledLine(it, f) {
     var q = fmtNum(it.a * f) + (it.b != null ? '\u2013' + fmtNum(it.b * f) : '');
-    var rest = scaleRest(it.rest, f, it.all);
+    var rest = adjFirstWord(scaleRest(it.rest, f, it.all), (it.b != null ? it.b : it.a) * f);
     return it.pre + q + (rest ? ' ' + rest : '');
+  }
+
+  /* ---------- quantità nel procedimento ---------- */
+  var RE_STEP = new RegExp('(^|[^\\w.,\\/])(' + NUM + ')(?:\\s*[-\\u2013]\\s*(' + NUM + '))?(\\s*)(kg|mg|gr|g|ml|cl|dl|litri|litro|l|cucchiaini|cucchiaino|cucchiai|cucchiaio|tazze|tazza|bicchieri|bicchiere|spicchi|spicchio|uova|uovo|tuorli|tuorlo|albumi|albume)(?![A-Za-z\\u00c0-\\u00ff])', 'gi');
+  var PLUR = { uovo: 'uova', tuorlo: 'tuorli', albume: 'albumi', spicchio: 'spicchi', cucchiaio: 'cucchiai', cucchiaino: 'cucchiaini', tazza: 'tazze', bicchiere: 'bicchieri' };
+  var SING = {}; Object.keys(PLUR).forEach(function (k) { SING[PLUR[k]] = k; });
+  // Singolare o plurale in base alla quantità (1 uovo, 2 uova).
+  function adjWord(w, v) {
+    var lw = w.toLowerCase(), nw = null;
+    if (v <= 1 + 1e-9 && SING[lw]) nw = SING[lw];
+    else if (v > 1 + 1e-9 && PLUR[lw]) nw = PLUR[lw];
+    if (!nw) return w;
+    return w.charAt(0) === w.charAt(0).toUpperCase() && w.charAt(0) !== w.charAt(0).toLowerCase() ? nw.charAt(0).toUpperCase() + nw.slice(1) : nw;
+  }
+  function adjFirstWord(rest, v) {
+    return rest.replace(/^([A-Za-z\u00c0-\u00ff]+)/, function (w) { return adjWord(w, v); });
+  }
+  // Divide una riga del procedimento in pezzi {t: testo, s: true se la quantità \u00e8 stata ricalcolata}.
+  function stepParts(text, f) {
+    if (Math.abs(f - 1) < 1e-9) return [{ t: text, s: false }];
+    var out = [], last = 0, m;
+    RE_STEP.lastIndex = 0;
+    while ((m = RE_STEP.exec(text)) !== null) {
+      var a = toNum(m[2]), b = m[3] ? toNum(m[3]) : null;
+      if (!isFinite(a) || a <= 0) continue;
+      var v = (b != null && isFinite(b) ? b : a) * f;
+      var q = fmtNum(a * f) + (b != null && isFinite(b) ? '\u2013' + fmtNum(b * f) : '');
+      if (m.index > last || m[1]) out.push({ t: text.slice(last, m.index) + m[1], s: false });
+      out.push({ t: q + m[4] + adjWord(m[5], v), s: true });
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) out.push({ t: text.slice(last), s: false });
+    return out;
   }
 
   function viewRicetta(id) {
@@ -751,15 +785,26 @@
       scaleInfo.hidden = false;
       resetBtn.hidden = Math.abs(factor - 1) < 1e-9;
       scaleInfo.replaceChildren();
-      if (Math.abs(factor - 1) < 1e-9) scaleInfo.append('Scrivi una nuova quantità in una riga: le altre si adattano da sole. La ricetta salvata non cambia.');
-      else scaleInfo.append('Quantità moltiplicate per ', h('span', { class: 'scale-state' }, '×' + fmtNum(factor)), '. Il PDF userà queste quantità. La ricetta salvata non cambia.');
+      if (Math.abs(factor - 1) < 1e-9) scaleInfo.append('Scrivi una nuova quantità in una riga: le altre si adattano da sole, anche nel procedimento. La ricetta salvata non cambia.');
+      else scaleInfo.append('Quantità moltiplicate per ', h('span', { class: 'scale-state' }, '×' + fmtNum(factor)), ', anche nel procedimento (in colore). Il PDF userà queste quantità. La ricetta salvata non cambia.');
+    }
+    var stepsDiv = h('div', { class: 'steps' });
+    function renderSteps() {
+      stepsDiv.replaceChildren();
+      steps.forEach(function (p) {
+        var el = h('p');
+        stepParts(p, factor).forEach(function (x) { el.append(x.s ? h('span', { class: 'qs' }, x.t) : x.t); });
+        stepsDiv.append(el);
+      });
     }
     function refresh(skip) {
       items.forEach(function (it) {
         if (it.input !== skip) it.input.value = fmtNum(it.q.a * factor);
         it.bSpan.textContent = it.q.b != null ? '–' + fmtNum(it.q.b * factor) : '';
-        it.rSpan.textContent = scaleRest(it.q.rest, factor, it.q.all) ? ' ' + scaleRest(it.q.rest, factor, it.q.all) : '';
+        var rr = adjFirstWord(scaleRest(it.q.rest, factor, it.q.all), (it.q.b != null ? it.q.b : it.q.a) * factor);
+        it.rSpan.textContent = rr ? ' ' + rr : '';
       });
+      renderSteps();
       updateInfo();
     }
     function buildList() {
@@ -797,6 +842,7 @@
       var out = {};
       Object.keys(r).forEach(function (k) { out[k] = r[k]; });
       out.materie = lines.map(function (l) { var q = parseQty(l); return q ? scaledLine(q, factor) : l; }).join('\n');
+      out.procedimento = steps.map(function (p) { return stepParts(p, factor).map(function (x) { return x.t; }).join(''); }).join('\n');
       return out;
     }
 
@@ -826,7 +872,7 @@
       h('section', { class: 'box title-box' }, h('span', { class: 'label' }, 'Titolo'), h('h1', null, r.titolo), by ? h('p', { class: 'meta' }, by) : null),
       ingBox,
       h('section', { class: 'box' }, h('span', { class: 'label' }, 'Procedimento'),
-        h('div', { class: 'steps' }, steps.map(function (p) { return h('p', null, p); }))),
+        stepsDiv),
       actions,
       confirmDel
     ];
