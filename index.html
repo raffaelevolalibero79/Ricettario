@@ -135,6 +135,36 @@
     max-width: calc(100% - 32px); background: var(--ink); color: var(--bg); padding: 10px 16px;
     border-radius: 10px; font-size: 0.9rem; z-index: 20;
   }
+  .toast { z-index: 60; }
+
+  /* spesa */
+  .spesa-btn {
+    font: inherit; font-weight: 600; font-size: 0.9rem; min-height: 40px; padding: 0 14px; border-radius: 12px; cursor: pointer;
+    border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink);
+    display: inline-flex; align-items: center; gap: 8px; margin-bottom: 4px;
+  }
+  .badge {
+    background: var(--accent-ink); color: var(--accent); border-radius: 999px; min-width: 22px; height: 22px; padding: 0 6px;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 0.8rem; font-weight: 700;
+  }
+  .drawer-back { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); z-index: 40; }
+  .drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; width: min(92vw, 400px); z-index: 41; overflow-y: auto;
+    background: var(--surface); border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(0, 0, 0, 0.25);
+    padding: calc(16px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) 16px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .drawer-head h2 { font-size: 1.35rem; }
+  .drawer .note { margin: 0; }
+  .spesa-list, .sp-pick { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  .spesa-list li, .sp-pick li { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .spesa-list input[type="checkbox"], .sp-pick input[type="checkbox"] { width: 26px; height: 26px; flex: none; margin: 0; accent-color: var(--accent); }
+  .spesa-list label, .sp-pick label { flex: 1; min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
+  .spesa-list small { display: block; color: var(--muted); font-size: 0.8rem; }
+  .spesa-list li.done label { text-decoration: line-through; color: var(--muted); }
+  .sp-panel { border-top: 1px dashed var(--line); padding-top: 12px; margin-top: 6px; display: flex; flex-direction: column; gap: 10px; }
+  .sp-panel strong { font-family: var(--font-display); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -151,6 +181,8 @@
   <p class="foot" id="foot"></p>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
+<div class="drawer-back" id="spesa-back" hidden></div>
+<aside class="drawer" id="spesa" role="dialog" aria-modal="true" aria-label="Spesa" hidden></aside>
 
 <script src="config.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -160,7 +192,7 @@
 <script>
 (function () {
   'use strict';
-  var VERSIONE = '1.2.1';
+  var VERSIONE = '1.3.0';
   var CFG = window.RICETTARIO_CONFIG || {};
   var app = document.getElementById('app');
   var noteEl = document.getElementById('note');
@@ -172,7 +204,9 @@
   var isOwner = false, allowed = null;      // allowed: null = non so ancora, true/false
   var recipes = [], invitati = [];
   var loaded = false, busy = false;
-  var unsubR = null, unsubI = null, toastTimer = null;
+  var unsubR = null, unsubI = null, unsubS = null, toastTimer = null;
+  var spesa = [], spesaErr = '', pendingDone = {}, ultimoTolto = null, toltoTimer = null, drawerOpen = false, confirmClear = false;
+  var drawer = document.getElementById('spesa'), drawerBack = document.getElementById('spesa-back');
 
   /* ---------- utilit\u00e0 ---------- */
 
@@ -238,7 +272,10 @@
   function stopData() {
     if (unsubR) { unsubR(); unsubR = null; }
     if (unsubI) { unsubI(); unsubI = null; }
+    if (unsubS) { unsubS(); unsubS = null; }
     recipes = []; invitati = []; loaded = false;
+    spesa = []; spesaErr = ''; pendingDone = {}; ultimoTolto = null; confirmClear = false;
+    if (drawerOpen) closeSpesa();
   }
 
   function onUser(u) {
@@ -284,12 +321,141 @@
         : 'Non riesco a leggere le ricette. Riprova tra poco.', true);
       render();
     });
+    subscribeSpesa();
     if (isOwner) {
       unsubI = db.collection('invitati').onSnapshot(function (snap) {
         invitati = snap.docs.map(function (d) { return d.id; }).sort();
         if (route().view === 'indice') render();
       }, function () {});
     }
+  }
+
+  /* ---------- spesa condivisa ---------- */
+
+  function subscribeSpesa() {
+    spesaErr = '';
+    unsubS = db.collection('spesa').onSnapshot(function (snap) {
+      spesaErr = '';
+      spesa = snap.docs.map(function (d) {
+        var x = d.data() || {};
+        var ts = x.creata && x.creata.toMillis ? x.creata.toMillis() : Date.now();
+        return { id: d.id, testo: str(x.testo, 200).trim(), ricetta: str(x.ricetta, 120).trim(), autore: str(x.autore, 200), ts: ts };
+      }).filter(function (x) { return x.testo; });
+      spesa.sort(function (a, b) { return a.ts - b.ts; });
+      Object.keys(pendingDone).forEach(function (id) {
+        if (!spesa.some(function (x) { return x.id === id; })) delete pendingDone[id];
+      });
+      renderWho(); renderSpesa();
+    }, function (e) {
+      spesaErr = e && e.code === 'permission-denied' ? 'regole' : 'rete';
+      spesa = []; renderWho(); renderSpesa();
+    });
+  }
+  function spesaWriteErr(e) {
+    if (e && e.code === 'permission-denied') return 'La spesa non \u00e8 ancora attiva: aggiorna le regole di Firebase (vedi LEGGIMI).';
+    return writeErr(e);
+  }
+  // Aggiunge voci alla lista. Salta quelle gi\u00e0 presenti (stesso testo e stessa ricetta).
+  function addSpesa(testi, ricetta) {
+    var have = {};
+    spesa.forEach(function (x) { have[norm(x.testo) + '|' + norm(x.ricetta)] = true; });
+    var jobs = [];
+    testi.forEach(function (t) {
+      t = String(t).replace(/^[\u2022\-\*\u00b7]\s*/, '').trim().slice(0, 200);
+      var k = norm(t) + '|' + norm(ricetta);
+      if (!t || have[k]) return;
+      have[k] = true;
+      jobs.push(db.collection('spesa').add({
+        testo: t, ricetta: String(ricetta || '').slice(0, 120), autore: email,
+        creata: firebase.firestore.FieldValue.serverTimestamp()
+      }));
+    });
+    return { n: jobs.length, done: Promise.all(jobs) };
+  }
+  function depenna(x) {
+    pendingDone[x.id] = true; renderSpesa();
+    setTimeout(function () {
+      db.collection('spesa').doc(x.id).delete().then(function () {
+        ultimoTolto = { testo: x.testo, ricetta: x.ricetta };
+        clearTimeout(toltoTimer);
+        toltoTimer = setTimeout(function () { ultimoTolto = null; renderSpesa(); }, 8000);
+        renderSpesa();
+      }).catch(function (e) { delete pendingDone[x.id]; toast(spesaWriteErr(e)); renderSpesa(); });
+    }, 600);
+  }
+  function annullaTolto() {
+    var t = ultimoTolto; ultimoTolto = null; clearTimeout(toltoTimer);
+    if (t) addSpesa([t.testo], t.ricetta).done.catch(function (e) { toast(spesaWriteErr(e)); });
+    renderSpesa();
+  }
+  function svuotaSpesa() {
+    confirmClear = false;
+    Promise.all(spesa.map(function (x) { return db.collection('spesa').doc(x.id).delete(); }))
+      .then(function () { toast('Lista svuotata.'); })
+      .catch(function (e) { toast(spesaWriteErr(e)); });
+    renderSpesa();
+  }
+  function openSpesa() {
+    drawerOpen = true; confirmClear = false;
+    drawer.hidden = false; drawerBack.hidden = false;
+    renderSpesa();
+    var c = drawer.querySelector('.close'); if (c) c.focus();
+  }
+  function closeSpesa() {
+    drawerOpen = false; drawer.hidden = true; drawerBack.hidden = true;
+    var b = document.getElementById('spesa-btn'); if (b) b.focus();
+  }
+  drawerBack.addEventListener('click', closeSpesa);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && drawerOpen) closeSpesa(); });
+
+  function renderSpesa() {
+    if (!drawerOpen) return;
+    var old = drawer.querySelector('#spesa-new');
+    var val = old ? old.value : '', hadFocus = !!old && document.activeElement === old;
+    drawer.replaceChildren();
+    drawer.append(h('div', { class: 'drawer-head' }, h('h2', null, 'Spesa'),
+      h('button', { class: 'linkbtn close', type: 'button', onclick: closeSpesa }, 'Chiudi')));
+    if (spesaErr === 'regole') drawer.append(h('p', { class: 'note err' },
+      'La spesa non \u00e8 ancora attiva: nelle regole di Firebase manca la parte \u00abspesa\u00bb. Apri regole-firestore.txt, copia tutto in Firestore > Regole e premi Pubblica.'));
+    else if (spesaErr) drawer.append(h('p', { class: 'note err' }, 'Non riesco a leggere la lista. Controlla la connessione.'));
+    var input = h('input', { type: 'text', id: 'spesa-new', maxlength: '200', autocomplete: 'off',
+      placeholder: 'Aggiungi altro (es. latte)', 'aria-label': 'Aggiungi una voce alla spesa' });
+    input.value = val;
+    drawer.append(h('form', { class: 'row', onsubmit: function (ev) {
+      ev.preventDefault();
+      var t = input.value.trim(); if (!t) return;
+      var r = addSpesa([t], '');
+      if (!r.n) { toast('\u00c8 gi\u00e0 in lista.'); return; }
+      input.value = '';
+      r.done.catch(function (e) { toast(spesaWriteErr(e)); });
+    } }, input, h('button', { class: 'btn small', type: 'submit' }, 'Aggiungi')));
+    if (ultimoTolto) drawer.append(h('p', { class: 'hint', id: 'spesa-undo' }, 'Tolto \u00ab' + ultimoTolto.testo + '\u00bb. ',
+      h('button', { class: 'linkbtn', type: 'button', onclick: annullaTolto }, 'Annulla')));
+    if (!spesa.length) {
+      drawer.append(h('div', { class: 'empty' }, h('strong', null, 'La lista \u00e8 vuota'),
+        'Dalla pagina di una ricetta premi \u00abManda in spesa\u00bb per aggiungere gli ingredienti.'));
+    } else {
+      var ul = h('ul', { class: 'spesa-list' });
+      spesa.forEach(function (x) {
+        var done = !!pendingDone[x.id];
+        var cb = h('input', { type: 'checkbox', id: 'sp-' + x.id, checked: done, disabled: done, onchange: function () { depenna(x); } });
+        ul.append(h('li', { class: done ? 'done' : '' }, cb,
+          h('label', { for: 'sp-' + x.id }, h('span', null, x.testo), x.ricetta ? h('small', null, x.ricetta) : null)));
+      });
+      drawer.append(ul);
+      if (confirmClear) {
+        drawer.append(h('section', { class: 'box confirm', id: 'spesa-confirm' },
+          h('p', null, 'Svuotare tutta la lista per tutti?'),
+          h('div', { class: 'actions' },
+            h('button', { class: 'btn danger small', type: 'button', id: 'spesa-clear-yes', onclick: svuotaSpesa }, 'Svuota'),
+            h('button', { class: 'btn ghost small', type: 'button', onclick: function () { confirmClear = false; renderSpesa(); } }, 'Annulla'))));
+      } else {
+        drawer.append(h('div', { class: 'actions' }, h('button', { class: 'btn ghost danger small', type: 'button', id: 'spesa-clear',
+          onclick: function () { confirmClear = true; renderSpesa(); } }, 'Svuota la lista')));
+      }
+    }
+    drawer.append(h('p', { class: 'hint' }, 'La lista \u00e8 condivisa: quando depenni una voce sparisce per tutti.'));
+    if (hadFocus) input.focus();
   }
 
   function login() {
@@ -592,6 +758,8 @@
     whoEl.replaceChildren();
     if (!me) { whoEl.hidden = true; return; }
     whoEl.hidden = false;
+    if (allowed === true) whoEl.append(h('button', { class: 'spesa-btn', type: 'button', id: 'spesa-btn', onclick: openSpesa },
+      'Spesa', spesa.length ? h('span', { class: 'badge', id: 'spesa-count' }, String(spesa.length)) : null));
     whoEl.append(h('span', null, email), h('button', { class: 'linkbtn', type: 'button', onclick: logout }, 'Esci'));
   }
 
@@ -778,8 +946,55 @@
     var scaleBtn = h('button', { class: 'btn ghost small', type: 'button', id: 'scale-btn', 'aria-pressed': 'false' }, 'Cambia quantità');
     var resetBtn = h('button', { class: 'btn ghost small', type: 'button', id: 'scale-reset', hidden: true }, 'Quantità originali');
     var scaleInfo = h('p', { class: 'hint', id: 'scale-info', hidden: true });
-    var scaleBar = h('div', { class: 'scale-bar' }, scaleBtn, resetBtn, scaleInfo);
-    var ingBox = h('section', { class: 'box' }, h('span', { class: 'label' }, 'Materie prime'), scaleBar, ul);
+    var spBtn = h('button', { class: 'btn ghost small', type: 'button', id: 'spesa-send-btn' }, 'Manda in spesa');
+    var spPanel = h('div', { class: 'sp-panel', id: 'sp-panel', hidden: true });
+    var spSel = {};
+    var scaleBar = h('div', { class: 'scale-bar' }, scaleBtn, resetBtn, spBtn, scaleInfo);
+    var ingBox = h('section', { class: 'box' }, h('span', { class: 'label' }, 'Materie prime'), scaleBar, ul, spPanel);
+    // Righe da mandare in spesa, con le quantità che vedi ora (la riga delle porzioni non c'è).
+    function spesaRighe() {
+      var out = [];
+      lines.forEach(function (l, i) {
+        var q = parseQty(l);
+        if (q && q.all) return;
+        var t = q && scaleOn && Math.abs(factor - 1) > 1e-9 ? scaledLine(q, factor) : l;
+        out.push({ i: i, t: t });
+      });
+      return out;
+    }
+    function buildSpPanel() {
+      spPanel.replaceChildren();
+      var list = spesaRighe();
+      var scaled = scaleOn && Math.abs(factor - 1) > 1e-9;
+      spPanel.append(h('strong', null, 'Che cosa devi comprare?'),
+        h('p', { class: 'hint' }, (scaled ? 'Quantità come le vedi sopra (×' + fmtNum(factor) + ').' : 'Quantità della ricetta.') + ' Togli la spunta a quello che hai già in casa.'));
+      var pick = h('ul', { class: 'sp-pick' });
+      var addBtn = h('button', { class: 'btn small', type: 'button', id: 'spesa-add-go' }, 'Aggiungi alla spesa');
+      function conta() {
+        var n = list.filter(function (x) { return spSel[x.i] !== false; }).length;
+        addBtn.textContent = n ? 'Aggiungi alla spesa (' + n + ')' : 'Aggiungi alla spesa';
+        addBtn.disabled = !n;
+      }
+      list.forEach(function (x) {
+        var cb = h('input', { type: 'checkbox', id: 'pick-' + x.i, checked: spSel[x.i] !== false,
+          onchange: function () { spSel[x.i] = cb.checked; conta(); } });
+        pick.append(h('li', null, cb, h('label', { for: 'pick-' + x.i }, x.t)));
+      });
+      addBtn.addEventListener('click', function () {
+        var testi = list.filter(function (x) { return spSel[x.i] !== false; }).map(function (x) { return x.t; });
+        var res = addSpesa(testi, r.titolo);
+        res.done.catch(function (e) { toast(spesaWriteErr(e)); });
+        toast(res.n ? res.n + (res.n === 1 ? ' ingrediente aggiunto' : ' ingredienti aggiunti') + ' alla spesa.' : 'Erano già tutti in lista.');
+        spPanel.hidden = true;
+      });
+      spPanel.append(pick, h('div', { class: 'actions' }, addBtn,
+        h('button', { class: 'btn ghost small', type: 'button', onclick: function () { spPanel.hidden = true; } }, 'Chiudi')));
+      conta();
+    }
+    spBtn.addEventListener('click', function () {
+      spPanel.hidden = !spPanel.hidden;
+      if (!spPanel.hidden) buildSpPanel();
+    });
     function updateInfo() {
       if (!scaleOn) { scaleInfo.hidden = true; resetBtn.hidden = true; return; }
       scaleInfo.hidden = false;
@@ -805,6 +1020,7 @@
         it.rSpan.textContent = rr ? ' ' + rr : '';
       });
       renderSteps();
+      if (!spPanel.hidden) buildSpPanel();
       updateInfo();
     }
     function buildList() {
